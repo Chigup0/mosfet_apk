@@ -1,9 +1,10 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 
+import 'http/api.dart';
 import 'pages/live_view_page.dart';
 
 void main() {
@@ -43,13 +44,21 @@ class _MyHomePageState extends State<MyHomePage> {
   bool _isConnected = false;
   bool _isLoading = false;
   String _statusMessage = 'Click refresh to check connection';
-  final String _cameraUrl = 'http://192.168.1.254/?custom=1&cmd=3016';
-  final String _rtspUrl = 'rtsp://192.168.1.254/xxx.mov';
+  final String _cameraUrl = 'http://192.168.1.254/${HttpApi.heartbeat}';
+  final String _rtspUrl = HttpApi.rtsp;
   Timer? _connectionTimer;
+  late final Dio _dio;
 
   @override
   void initState() {
     super.initState();
+    _dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 5),
+        receiveTimeout: const Duration(seconds: 5),
+        sendTimeout: const Duration(seconds: 5),
+      ),
+    );
     _checkConnection();
     // Auto-check connection every 30 seconds
     _connectionTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -69,13 +78,15 @@ class _MyHomePageState extends State<MyHomePage> {
     });
 
     try {
-      final response = await http
-          .get(Uri.parse(_cameraUrl), headers: {'Accept': 'application/xml'})
-          .timeout(const Duration(seconds: 5));
+      final response = await _dio.get(
+        _cameraUrl,
+        options: Options(headers: {'Accept': 'application/xml'}),
+      );
 
-      if (response.statusCode == 200 && response.body.isNotEmpty) {
+      if (response.statusCode == 200 && response.data != null) {
+        final data = response.data.toString();
         // Check if the response contains XML
-        if (response.body.contains('<') && response.body.contains('>')) {
+        if (data.contains('<') && data.contains('>')) {
           setState(() {
             _isConnected = true;
             _statusMessage = 'Connected - XML response received';
@@ -95,7 +106,7 @@ class _MyHomePageState extends State<MyHomePage> {
           _isLoading = false;
         });
       }
-    } on http.ClientException catch (e) {
+    } on DioException catch (e) {
       setState(() {
         _isConnected = false;
         _statusMessage = 'Disconnected - ${e.message}';
