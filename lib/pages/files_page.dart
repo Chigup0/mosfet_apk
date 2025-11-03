@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:mosfet2/http/model.dart';
 import 'package:mosfet2/services/file_service.dart';
+import 'package:mosfet2/services/screennail_service.dart';
+import 'package:mosfet2/pages/file_viewer_page.dart';
 
 class FilesPage extends StatefulWidget {
   const FilesPage({super.key});
@@ -12,10 +14,13 @@ class FilesPage extends StatefulWidget {
 
 class _FilesPageState extends State<FilesPage> {
   late final Dio _dio;
+  late final ScreennailService _screennailService;
   List<CameraFile> files = [];
   List<CameraFile> filteredFiles = [];
   bool isLoading = false;
   String filterType = 'all'; // 'all', 'photos', 'videos'
+  String viewMode = 'list'; // 'list' or 'grid'
+  Map<String, dynamic> thumbnailCache = {}; // Cache for loaded thumbnails
 
   @override
   void initState() {
@@ -26,6 +31,7 @@ class _FilesPageState extends State<FilesPage> {
         receiveTimeout: const Duration(seconds: 5),
       ),
     );
+    _screennailService = ScreennailService(dio: _dio);
     _loadFiles();
   }
 
@@ -88,6 +94,15 @@ class _FilesPageState extends State<FilesPage> {
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         centerTitle: true,
         actions: [
+          IconButton(
+            onPressed: () {
+              setState(() {
+                viewMode = viewMode == 'list' ? 'grid' : 'list';
+              });
+            },
+            icon: Icon(viewMode == 'list' ? Icons.grid_view : Icons.list),
+            tooltip: 'Toggle view mode',
+          ),
           IconButton(onPressed: _loadFiles, icon: const Icon(Icons.refresh)),
         ],
       ),
@@ -156,11 +171,27 @@ class _FilesPageState extends State<FilesPage> {
                       ],
                     ),
                   )
-                : ListView.builder(
+                : viewMode == 'list'
+                ? ListView.builder(
                     itemCount: filteredFiles.length,
                     itemBuilder: (context, index) {
                       final file = filteredFiles[index];
                       return _buildFileItem(file);
+                    },
+                  )
+                : GridView.builder(
+                    padding: const EdgeInsets.all(8),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          childAspectRatio: 0.85,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                        ),
+                    itemCount: filteredFiles.length,
+                    itemBuilder: (context, index) {
+                      final file = filteredFiles[index];
+                      return _buildFileGridItem(file);
                     },
                   ),
           ),
@@ -215,6 +246,7 @@ class _FilesPageState extends State<FilesPage> {
             ),
           ],
         ),
+        onTap: () => _openFileViewer(file),
         trailing: PopupMenuButton(
           itemBuilder: (context) => [
             PopupMenuItem(
@@ -231,6 +263,99 @@ class _FilesPageState extends State<FilesPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildFileGridItem(CameraFile file) {
+    final icon = file.isVideo ? Icons.videocam : Icons.image;
+    return Card(
+      elevation: 2,
+      child: InkWell(
+        onTap: () => _openFileViewer(file),
+        onLongPress: () {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Path: ${file.path}')));
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Thumbnail area
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                color: Colors.grey[300],
+                child: FutureBuilder<ScreennailResponse?>(
+                  future: _screennailService.getScreennail(file.path),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return Center(
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation(
+                            Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      );
+                    }
+
+                    if (snapshot.hasData &&
+                        snapshot.data != null &&
+                        snapshot.data!.isSuccess &&
+                        snapshot.data!.imageData != null) {
+                      return Image.memory(
+                        snapshot.data!.imageData!,
+                        fit: BoxFit.cover,
+                      );
+                    }
+
+                    // Fallback to icon if no thumbnail
+                    return Center(
+                      child: Icon(
+                        icon,
+                        size: 48,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            // File info
+            Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    file.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    file.formattedSize,
+                    style: TextStyle(fontSize: 10, color: Colors.grey[600]),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openFileViewer(CameraFile file) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => FileViewerPage(file: file),
       ),
     );
   }

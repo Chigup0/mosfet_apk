@@ -1,4 +1,5 @@
 import 'dart:developer' as developer;
+import 'dart:typed_data';
 
 import 'package:xml/xml.dart' as xml;
 
@@ -519,6 +520,34 @@ class FileListResponse extends CameraResponse {
     } catch (e) {
       developer.log('Error parsing FileListResponse: $e');
       return FileListResponse(status: -1);
+    }
+  }
+}
+
+/// Screennail (thumbnail) response
+/// Contains JPG image data for file preview
+class ScreennailResponse {
+  final int status;
+  final Uint8List? imageData;
+  final String? errorMessage;
+
+  ScreennailResponse({required this.status, this.imageData, this.errorMessage});
+
+  bool get isSuccess => status == 0;
+
+  /// Get error message based on status code
+  String get statusMessage {
+    switch (status) {
+      case 0:
+        return 'Success';
+      case -1:
+        return 'File not found';
+      case -2:
+        return 'EXIF error';
+      case -3:
+        return 'No buffer';
+      default:
+        return 'Unknown error (status: $status)';
     }
   }
 }
